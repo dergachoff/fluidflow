@@ -14,7 +14,7 @@ from typing import Callable, Optional
 import numpy as np
 from numba import njit
 
-from .binaries import resolve_ffmpeg_path
+from .binaries import passthrough_fps_args, resolve_ffmpeg_path
 from .detector import median, percentile, run_detection
 from .probe import probe_clip
 from .types import (
@@ -443,8 +443,7 @@ def analyze_clip(
         "0:v:0",
         "-vf",
         f"scale={w}:{h}:flags=fast_bilinear,format=rgb24",
-        "-vsync",
-        "0",
+        *passthrough_fps_args(ffmpeg),
         "-f",
         "rawvideo",
         "pipe:1",

@@ -1,6 +1,6 @@
 """Selective FFmpeg minterpolate / RIFE interpolation and streaming render engine.
 
-Ported from Fluidflow 2.1.2's electron/engine/interpolator-ffmpeg.ts.
+Ported from electron/engine/interpolator-ffmpeg.ts.
 """
 
 from __future__ import annotations

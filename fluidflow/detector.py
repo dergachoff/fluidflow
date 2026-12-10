@@ -1,6 +1,6 @@
 """4-beat Takt cadence detector, 3-signal cut detector, and retiming planner.
 
-Exact 1:1 port of Fluidflow 2.1.2's electron/engine/detector.ts.
+Exact 1:1 port of electron/engine/detector.ts.
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1:1 Parity & End-to-End Verification for Fluidflow 2.1.2 Linux Python Port."""
+"""1:1 parity and end-to-end verification for the Fluidflow Linux Python port."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from fluidflow import (
     probe_clip,
 )
 
-ASAR_PATH = REPO_ROOT / "Fluidflow-2.1.2-win" / "resources" / "app.asar"
+ASAR_PATH = REPO_ROOT / "reference-win" / "resources" / "app.asar"
 NODE_BIN = shutil.which("node") or "node"
 
 
@@ -182,7 +182,7 @@ def main() -> int:
         py = py_analysis.to_dict()
 
         if ASAR_PATH.is_file():
-            print("4. Running Fluidflow 2.1.2 Node reference (engine-bundle.cjs)...")
+            print("4. Running Node reference (engine-bundle.cjs)...")
             extract_engine_bundle(bundle_path)
             ref = run_node_reference(bundle_path, clip_path)
 
@@ -223,8 +223,8 @@ def main() -> int:
                 f"targets={py['targets']}, shots={len(py['shots'])}"
             )
         else:
-            print("4. Skipping optional Node app.asar cross-check (Fluidflow-2.1.2-win removed).")
-            print("5. Verifying against verified Fluidflow 2.1.2 baseline...")
+            print("4. Skipping optional Node app.asar cross-check (reference app not present).")
+            print("5. Verifying against the verified baseline...")
             assert py["cuts"] == [24], f"cuts mismatch: {py['cuts']}"
             assert py["totalHitches"] == 5, f"totalHitches mismatch: {py['totalHitches']}"
             assert py["targets"] == [3, 7, 11, 15, 19, 23], f"targets mismatch: {py['targets']}"

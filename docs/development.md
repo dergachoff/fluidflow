@@ -36,7 +36,6 @@ fluidflow/
 - **OS / Runtime**: Ubuntu Linux (`python3` 3.10.12, `php` 8.1.2, `ffmpeg` 4.4.2, `ffprobe`).
 - **Python libraries available**: `numpy` 2.2.6, `cv2` 5.0.0, `scipy` 1.15.3, `PIL` 11.3.0, `numba` 0.62.1 (`torch` is not installed).
 - **Node**: optional, on `PATH` (used only by `tests/test_parity.py` to run `engine-bundle.cjs` for parity verification).
-- **Hard user rule**: **Never run `npm install` or `npm run` commands.**
 - **Optical flow choice**: Keep the Numba-accelerated 2-level block-matching optical flow in `fluidflow/analyzer.py` (do not replace with OpenCV dense flow), as all Fluidflow thresholds were tuned against it and it maintains 1:1 parity.
 
 ---

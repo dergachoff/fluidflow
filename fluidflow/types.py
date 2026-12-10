@@ -1,4 +1,4 @@
-"""Data models and constants matching Fluidflow 2.1.2's TypeScript schema."""
+"""Data models and constants matching the TypeScript schema."""
 
 from __future__ import annotations
 

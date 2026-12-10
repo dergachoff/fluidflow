@@ -1,4 +1,4 @@
-"""Video metadata probing via ffprobe, matching Fluidflow 2.1.2's probe.ts."""
+"""Video metadata probing via ffprobe, matching probe.ts."""
 
 from __future__ import annotations
 

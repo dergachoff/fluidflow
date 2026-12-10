@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Command-line interface and PHP backend bridge for Fluidflow 2.1.2 (Linux Python port)."""
+"""Command-line interface and PHP backend bridge for Fluidflow."""
 
 from __future__ import annotations
 
@@ -199,7 +199,7 @@ def cmd_flow(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Fluidflow 2.1.2 Linux Python CLI")
+    parser = argparse.ArgumentParser(description="Fluidflow Linux Python CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_cap = sub.add_parser("capabilities", help="Probe FFmpeg, encoders, and RIFE availability")

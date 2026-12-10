@@ -1,6 +1,6 @@
 """Render orchestration and output path builder.
 
-Ported from Fluidflow 2.1.2's electron/engine/renderer.ts.
+Ported from electron/engine/renderer.ts.
 """
 
 from __future__ import annotations

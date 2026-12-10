@@ -62,7 +62,7 @@ body {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   padding: 0 20px;
   position: relative;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
@@ -79,21 +79,6 @@ body {
   width: auto;
   pointer-events: none;
   user-select: none;
-}
-
-.topbar-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.brand-badge {
-  font-size: 10.5px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.05);
 }
 
 .topbar-actions {
@@ -742,10 +727,9 @@ tbody tr.row-active {
 }
 
 .empty-logo {
-  height: 68px;
-  width: 68px;
+  height: 112px;
+  width: auto;
   display: block;
-  opacity: 0.94;
 }
 
 .drop-title {

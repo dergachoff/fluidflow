@@ -12,9 +12,6 @@ declare(strict_types=1);
 <body>
   <div id="app" class="app-shell">
     <header class="topbar">
-      <div class="topbar-brand">
-        <span class="brand-badge">Linux</span>
-      </div>
       <img class="topbar-wordmark" src="wordmark.png" alt="Fluidflow">
       <div class="topbar-actions" id="topbarActions">
         <button type="button" class="btn btn-sm hidden" id="btnToggleQueue">Queue (<span id="queueCountTop">0</span>)</button>
@@ -27,12 +24,9 @@ declare(strict_types=1);
     <main id="mainRegion" class="workspace-root">
       <div class="empty-zone" id="emptyZone">
         <div class="drop-card" id="dropCard">
-          <svg class="empty-logo" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-            <rect x="6" y="10" width="52" height="44" rx="12" stroke="currentColor" stroke-width="2.4" opacity="0.85"/>
-            <path d="M14 36c5.5-11 10.5-11 16 0s10.5 11 16 0 4-6 4-6" stroke="#ff7a1a" stroke-width="3.2" stroke-linecap="round"/>
-          </svg>
+          <img class="empty-logo" src="logo.png" alt="">
           <h1 class="drop-title">Drop your clips here</h1>
-          <p class="drop-subtitle">Turn choppy HappyWan material into a fluid glide. 100% local.</p>
+          <p class="drop-subtitle">Turn choppy HappyWan material into a fluid glide.<br> 100% local.</p>
           <div class="drop-actions">
             <button type="button" class="btn btn-primary" id="btnEmptyUpload">Upload Clips</button>
             <button type="button" class="btn hidden" id="btnEmptyBrowse">Browse Server Files</button>

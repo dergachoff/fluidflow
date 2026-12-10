@@ -1,6 +1,6 @@
 # Fluidflow — Developer & Agent Onboarding Guide
 
-This document is for future coding agents and maintainers resuming work on this project. It summarizes the workspace layout, architecture, parity invariants, user preferences, and the planned Phase 2 web frontend.
+This document is for future coding agents and maintainers resuming work on this project. It summarizes the workspace layout, architecture, engine invariants, and the web frontend.
 
 ---
 
@@ -19,9 +19,9 @@ fluidflow/
 │   └── renderer.py       # Output path builder + render_clip() orchestration
 ├── fluidflow_cli.py        # CLI & PHP bridge (capabilities, analyze, recompute, render, flow)
 ├── tests/
-│   ├── test_parity.py    # End-to-end CLI test on a synthetic clip
-│   └── test_web_api.py   # Phase 2 PHP + JS web API & Range streaming E2E test
-├── web/                  # Phase 2 PHP + vanilla JS/CSS web UI
+│   ├── test_cli.py       # End-to-end CLI test on a synthetic clip
+│   └── test_web_api.py   # Web API and Range streaming test
+├── web/                  # PHP + vanilla JS/CSS web UI
 ├── deploy/               # LAN Nginx + PHP-FPM config
 ├── run_local.sh          # Local php -S launcher
 ├── README.md             # User documentation
@@ -39,7 +39,7 @@ fluidflow/
 
 ---
 
-## 3. Critical Parity & Reliability Invariants
+## 3. Engine invariants
 
 Do not break these when editing the Python engine:
 
@@ -62,19 +62,19 @@ Run these after any engine or CLI change:
 
 ```bash
 python3 fluidflow_cli.py capabilities
-python3 tests/test_parity.py
+python3 tests/test_cli.py
 python3 tests/test_web_api.py
 ```
 
-Expected: `capabilities` returns valid JSON; `test_parity.py` exits `0` with hitches detected on the synthetic clip and `hitchesAfter == 0` after render; `test_web_api.py` exits `0` confirming PHP lint, JS syntax check, chunked upload, background analysis/render, synchronous recompute, HTTP 206 Range streaming, local browse/import, and cleanup.
+Expected: `capabilities` returns valid JSON; `test_cli.py` exits `0` with hitches detected on the synthetic clip and `hitchesAfter == 0` after render; `test_web_api.py` exits `0` confirming PHP lint, JS syntax check, chunked upload, background analysis/render, synchronous recompute, HTTP 206 Range streaming, local browse/import, and cleanup.
 
 ---
 
-## 5. Phase 2 Architecture (PHP + Vanilla JS/CSS Web UI — Complete)
+## 5. Web UI
 
-Phase 2 is implemented with **no build step / no Node runtime**:
+The web UI has **no build step and no Node runtime**:
 
 - **Worker**: `fluidflow_worker.py` (background `analyze`/`render` with atomic `<jobId>.status.json` progress and `SIGTERM` cancellation).
 - **PHP Backend**: `web/config.php`, `web/lib/jobs.php`, `web/api.php` (chunked uploads, local browse/import, background worker spawn, sync `recompute`, `cancel`, `remove`), and `web/media.php` (HTTP `Range` `206 Partial Content` streaming + `download=1`).
-- **Frontend**: `web/index.php`, `web/style.css`, `web/app.js` (full-parity dark glass UI, queue sidebar, Before/After/Split player, high-DPI canvas timeline, Adjust & Scenes/Markers drawers, `<dialog>` Export & Local Browser modals).
+- **Frontend**: `web/index.php`, `web/style.css`, `web/app.js` (dark glass UI, queue sidebar, Before/After/Split player, high-DPI canvas timeline, Adjust & Scenes/Markers drawers, `<dialog>` Export & Local Browser modals).
 - **Deployment**: `run_local.sh` (`PHP_CLI_SERVER_WORKERS=4 php -S ... -t web`) and `deploy/nginx-fluidflow.conf`.

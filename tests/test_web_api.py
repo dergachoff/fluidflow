@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end verification for Fluidflow Phase 2 PHP + JS Web UI & API."""
+"""End-to-end verification for the Fluidflow web UI and API."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from tests.test_parity import generate_synthetic_clip
+from tests.test_cli import generate_synthetic_clip
 
 NODE_BIN = shutil.which("node") or "node"
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -238,7 +238,7 @@ def main() -> int:
             except Exception:
                 srv.kill()
 
-    print("\nALL PHASE 2 WEB API & STREAMING TESTS PASSED!")
+    print("\nALL WEB API AND STREAMING TESTS PASSED!")
     return 0
 
 

@@ -29,7 +29,7 @@ Licensed under the [MIT License](LICENSE).
 3. **4-Beat "Takt" Cadence Planner (`fluidflow/detector.py`)**
    - Splits the clip at 3-signal scene cuts (`cuts`) and protects deliberate freeze segments (`>= freezeLength` identical frames).
    - Measures each shot's local 4-beat cadence profile `[p0, p1, p2, p3]` relative to a centered 4-step moving average (`base_tempo`).
-   - Integrates true frame timestamps (`zeit`), aligns them to the integer frame grid, and builds a per-frame `plan`: `copy` untouched originals within `snapThreshold`, and `mix(a, b, phase)` **only** for frames that need retiming.
+   - Integrates true frame timestamps (`source_time`), aligns them to the integer frame grid, and builds a per-frame `plan`: `copy` untouched originals within `snapThreshold`, and `mix(a, b, phase)` **only** for frames that need retiming.
 4. **Selective Interpolation & On-the-Fly Verification (`fluidflow/interpolator.py`, `fluidflow/renderer.py`)**
    - Streams raw `yuv420p` / `yuv420p10le` through a single decode → sliding-window cache → encode pipeline.
    - Runs `ffmpeg minterpolate` (AOBMC + bidirectional ME + VSBMC, with adaptive quantized divisor `Q ∈ [2..12]`)—or optional `rife-ncnn-vulkan`—**only** on active `mix` pairs.

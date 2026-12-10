@@ -293,15 +293,15 @@ def run_detection(
             hitch_frames.extend(hitches)
 
         shot_len = e - s
-        zeit = [0.0] * shot_len
+        source_time = [0.0] * shot_len
         for k in range(1, shot_len):
             d_val = durations[k - 1] if (k - 1) < len(durations) else 1.0
-            zeit[k] = zeit[k - 1] + d_val
+            source_time[k] = source_time[k - 1] + d_val
 
-        offsets = [k - zeit[k] for k in range(shot_len)]
+        offsets = [k - source_time[k] for k in range(shot_len)]
         align_shift = median(offsets)
         for k in range(shot_len):
-            zeit[k] += align_shift
+            source_time[k] += align_shift
 
         active_mix_count = 0
 
@@ -311,17 +311,17 @@ def run_detection(
                 continue
 
             t = float(j - s)
-            if t <= zeit[0]:
+            if t <= source_time[0]:
                 plan[j] = FramePlanEntry(outIndex=j, shotId=shot_id, kind="copy", srcIndex=s)
                 continue
-            if t >= zeit[shot_len - 1]:
+            if t >= source_time[shot_len - 1]:
                 plan[j] = FramePlanEntry(outIndex=j, shotId=shot_id, kind="copy", srcIndex=e - 1)
                 continue
 
             best_k = 0
             best_dist = math.inf
             for k in range(shot_len):
-                d = abs(zeit[k] - t)
+                d = abs(source_time[k] - t)
                 if d < best_dist:
                     best_dist = d
                     best_k = k
@@ -332,20 +332,20 @@ def run_detection(
 
             a = 0
             for k in range(shot_len):
-                if zeit[k] <= t:
+                if source_time[k] <= t:
                     a = k
             b = shot_len - 1
             for k in range(shot_len):
-                if zeit[k] > t:
+                if source_time[k] > t:
                     b = k
                     break
 
-            span = zeit[b] - zeit[a]
+            span = source_time[b] - source_time[a]
             if span <= 1e-6 or a == b:
                 plan[j] = FramePlanEntry(outIndex=j, shotId=shot_id, kind="copy", srcIndex=s + a)
                 continue
 
-            raw_phase = (t - zeit[a]) / span
+            raw_phase = (t - source_time[a]) / span
             phase = min(0.98, max(0.02, raw_phase))
             frame_enabled = j not in disabled_frames
 

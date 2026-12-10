@@ -4,6 +4,12 @@ A standalone pro-tool that fixes the 4-frame cadence stutter common in AI-genera
 
 Licensed under the [MIT License](LICENSE).
 
+## Two ways to run it
+
+* **Command-line** or just let your agent drive it directly. Similar to how ffmpeg is called. The power-user option and great for automating workflows.
+
+* **In the browser** through the included web frontend UI with bells and whistles for the knobs/dropdowns, for end-users who prefer drag'n'drop easiness.
+
 ---
 
 ## How It Works (4-Stage Pipeline)

@@ -50,6 +50,24 @@ def resolve_rife_path(custom_path: Optional[str] = None) -> Optional[str]:
     return _find_binary("rife-ncnn-vulkan", "FLUIDFLOW_RIFE", custom_path)
 
 
+def passthrough_fps_args(ffmpeg_path: str) -> tuple[str, ...]:
+    # ffmpeg 5.1 added -fps_mode; ffmpeg 9.0 removed -vsync.
+    try:
+        res = subprocess.run(
+            [ffmpeg_path, "-hide_banner", "-h", "long"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if "-fps_mode" in (res.stdout or ""):
+            return ("-fps_mode", "passthrough")
+    except Exception:
+        pass
+    return ("-vsync", "0")
+
+
 def detect_capabilities(custom_rife_path: Optional[str] = None) -> EngineCapabilities:
     global _cached_caps
     if _cached_caps is not None and not custom_rife_path:

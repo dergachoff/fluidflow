@@ -19,7 +19,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from .analyzer import _read_exact, downsample_y_plane, estimate_flow_and_residual
-from .binaries import detect_capabilities, resolve_ffmpeg_path, resolve_rife_path
+from .binaries import detect_capabilities, passthrough_fps_args, resolve_ffmpeg_path, resolve_rife_path
 from .detector import evaluate_verification
 from .types import (
     AnalysisData,
@@ -513,8 +513,7 @@ def render_with_ffmpeg_engine(
         "0:v:0",
         "-vf",
         f"scale={eff_w}:{eff_h}:flags=accurate_rnd+full_chroma_int+full_chroma_inp,format={raw_pix_fmt}",
-        "-vsync",
-        "0",
+        *passthrough_fps_args(ffmpeg),
         "-f",
         "rawvideo",
         "-pix_fmt",

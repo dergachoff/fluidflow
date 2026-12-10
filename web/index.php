@@ -13,14 +13,9 @@ declare(strict_types=1);
   <div id="app" class="app-shell">
     <header class="topbar">
       <div class="topbar-brand">
-        <svg class="topbar-logo" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-          <rect x="2" y="4" width="24" height="20" rx="5" stroke="currentColor" stroke-width="1.8" opacity="0.85"/>
-          <path d="M6 16c2.5-5 4.5-5 7 0s4.5 5 7 0 2-3 2-3" stroke="#ff7a1a" stroke-width="2" stroke-linecap="round"/>
-        </svg>
-        <span class="brand-sep"></span>
-        <span class="brand-title">Fluidflow</span>
         <span class="brand-badge">Linux</span>
       </div>
+      <img class="topbar-wordmark" src="wordmark.png" alt="Fluidflow">
       <div class="topbar-actions" id="topbarActions">
         <button type="button" class="btn btn-sm hidden" id="btnToggleQueue">Queue (<span id="queueCountTop">0</span>)</button>
         <button type="button" class="btn btn-sm hidden" id="btnTopAdd">+ Add Clips</button>

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="wordmark.png" alt="Fluidflow" width="420">
+</p>
+
 # Fluidflow
 
 A standalone pro-tool that fixes the 4-frame cadence stutter common in AI-generated / HappyWan camera pans (where every 4th frame is a near-duplicate and the preceding frame jumps twice as far) without blurring clean motion or ghosting across scene cuts.

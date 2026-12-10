@@ -58,40 +58,33 @@ body {
 }
 
 .topbar {
-  height: 52px;
+  height: 68px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 20px;
+  position: relative;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   background: rgba(14, 15, 19, 0.78);
   backdrop-filter: blur(28px) saturate(160%);
+}
+
+.topbar-wordmark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  height: 48px;
+  width: auto;
+  pointer-events: none;
+  user-select: none;
 }
 
 .topbar-brand {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-.topbar-logo {
-  height: 24px;
-  width: 24px;
-  display: block;
-}
-
-.brand-sep {
-  width: 1px;
-  height: 14px;
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.brand-title {
-  font-weight: 600;
-  font-size: 13.5px;
-  letter-spacing: -0.015em;
-  color: rgba(255, 255, 255, 0.92);
 }
 
 .brand-badge {
@@ -989,6 +982,9 @@ input[type="text"]:focus {
 }
 
 @media (max-width: 780px) {
+  .topbar-wordmark {
+    height: 34px;
+  }
   .sidebar {
     width: 200px;
   }

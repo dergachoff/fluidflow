@@ -1,0 +1,82 @@
+# Fluidflow — Developer & Agent Onboarding Guide
+
+This document is for future coding agents and maintainers resuming work on this project. It summarizes the workspace layout, architecture, parity invariants, user preferences, and the planned Phase 2 web frontend.
+
+---
+
+## 1. Workspace Layout
+
+```text
+fluidflow/
+├── fluidflow/
+│   ├── __init__.py       # Package exports
+│   ├── types.py          # Dataclasses + camelCase JSON serialization + js_round()
+│   ├── binaries.py       # Linux ffmpeg/ffprobe/rife-ncnn-vulkan + encoder discovery
+│   ├── probe.py          # ffprobe ClipInfo + ColorMetadata extraction
+│   ├── analyzer.py       # Numba-accelerated optical flow, MAD, HSV hist, analyze_clip()
+│   ├── detector.py       # 3-signal cut detection, freeze protection, Takt planner, verification
+│   ├── interpolator.py   # Single-pass rawvideo pipe + selective minterpolate / RIFE
+│   └── renderer.py       # Output path builder + render_clip() orchestration
+├── fluidflow_cli.py        # CLI & PHP bridge (capabilities, analyze, recompute, render, flow)
+├── tests/
+│   ├── test_parity.py    # Baseline parity & E2E CLI test (optional app.asar cross-check)
+│   └── test_web_api.py   # Phase 2 PHP + JS web API & Range streaming E2E test
+├── web/                  # Phase 2 PHP + vanilla JS/CSS web UI
+├── deploy/               # LAN Nginx + PHP-FPM config
+├── run_local.sh          # Local php -S launcher
+├── README.md             # User documentation
+└── docs/
+    └── development.md    # This file
+```
+
+---
+
+## 2. Environment & Constraints
+
+- **OS / Runtime**: Ubuntu Linux (`python3` 3.10.12, `php` 8.1.2, `ffmpeg` 4.4.2, `ffprobe`).
+- **Python libraries available**: `numpy` 2.2.6, `cv2` 5.0.0, `scipy` 1.15.3, `PIL` 11.3.0, `numba` 0.62.1 (`torch` is not installed).
+- **Node**: optional, on `PATH` (used only by `tests/test_parity.py` to run `engine-bundle.cjs` for parity verification).
+- **Hard user rule**: **Never run `npm install` or `npm run` commands.**
+- **Optical flow choice**: Keep the Numba-accelerated 2-level block-matching optical flow in `fluidflow/analyzer.py` (do not replace with OpenCV dense flow), as all Fluidflow thresholds were tuned against it and it maintains 1:1 parity.
+
+---
+
+## 3. Critical Parity & Reliability Invariants
+
+Do not break these when editing the Python engine:
+
+1. **JavaScript rounding (`js_round`)**: Python's `round()` uses round-half-to-even; JS `Math.round()` rounds half toward `+∞` (`int(math.floor(x + 0.5))`). Always use `js_round()` from `fluidflow/types.py` for dimensions, `search_param`, `pick_quantized_divisor`, and bitrate calculations.
+2. **Exact percentile indexing**: `detector.py`'s `percentile(values, p)` uses `sorted[min(n - 1, max(0, int(math.floor((n - 1) * p))))]` to match `detector.ts` (do **not** swap in `np.percentile`, which interpolates).
+3. **Numba uint8 subtraction**: Frame buffers are `uint8`. Inside `@njit(cache=True)` functions in `analyzer.py`, always cast pixel values to `np.int32` before subtracting (`np.int32(a) - np.int32(b)`) to prevent unsigned underflow.
+4. **Subprocess pipe safety**:
+   - Drain `ffmpeg` `stderr` on background daemon threads whenever reading/writing `stdout`/`stdin`.
+   - At the end of `render_with_ffmpeg_engine` in `interpolator.py`, close `encoder.stdin`, close `decoder.stdout`, and `terminate()` `decoder` if trailing source frames were not needed by `plan`—otherwise `decoder.wait()` can deadlock on an unread pipe.
+5. **Atomic status updates & cancellation**:
+   - `fluidflow_cli.py` writes `--status-file` atomically via `<path>.tmp.<pid>` + `os.replace()`.
+   - `SIGTERM` / `SIGINT` handlers set `cancel_event`, which kills child `ffmpeg` processes and triggers partial output file cleanup in `renderer.py`.
+6. **JSON schema compatibility**: `types.py` serializes using the exact camelCase keys from `types.ts` (`AnalysisData`, `ClipInfo`, `ShotInfo`, `FramePlanEntry`, `MixMarker`, `PostRenderVerification`, `EngineCapabilities`) so the PHP/JS frontend can consume CLI JSON directly.
+
+---
+
+## 4. Verification Commands
+
+Run these after any engine or CLI change:
+
+```bash
+python3 fluidflow_cli.py capabilities
+python3 tests/test_parity.py
+python3 tests/test_web_api.py
+```
+
+Expected: `capabilities` returns valid JSON; `test_parity.py` exits `0` with `diffs`/`steps`/`residuals` max abs diff `0.00000000`, `colorDiffs` `< 1e-4`, 100% identical `cuts`/`hitchFrames`/`targets`/`shots`/`plan`, and `hitchesAfter == 0`; `test_web_api.py` exits `0` confirming PHP lint, JS syntax check, chunked upload, background analysis/render, synchronous recompute, HTTP 206 Range streaming, local browse/import, and cleanup.
+
+---
+
+## 5. Phase 2 Architecture (PHP + Vanilla JS/CSS Web UI — Complete)
+
+Phase 2 is implemented with **no build step / no Node runtime**:
+
+- **Worker**: `fluidflow_worker.py` (background `analyze`/`render` with atomic `<jobId>.status.json` progress and `SIGTERM` cancellation).
+- **PHP Backend**: `web/config.php`, `web/lib/jobs.php`, `web/api.php` (chunked uploads, local browse/import, background worker spawn, sync `recompute`, `cancel`, `remove`), and `web/media.php` (HTTP `Range` `206 Partial Content` streaming + `download=1`).
+- **Frontend**: `web/index.php`, `web/style.css`, `web/app.js` (full-parity dark glass UI, queue sidebar, Before/After/Split player, high-DPI canvas timeline, Adjust & Scenes/Markers drawers, `<dialog>` Export & Local Browser modals).
+- **Deployment**: `run_local.sh` (`PHP_CLI_SERVER_WORKERS=4 php -S ... -t web`) and `deploy/nginx-fluidflow.conf`.

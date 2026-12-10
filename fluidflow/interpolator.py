@@ -5,6 +5,7 @@ Ported from electron/engine/interpolator-ffmpeg.ts.
 
 from __future__ import annotations
 
+import collections
 import math
 import os
 import re
@@ -13,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -226,69 +228,93 @@ def interpolate_phases_ffmpeg_mci(
     frame_bytes: int,
     cancel_event: Optional[threading.Event] = None,
 ) -> list[bytes]:
-    if cancel_event and cancel_event.is_set():
-        raise CancelledError("CANCELLED")
-
     q = pick_quantized_divisor(phases)
     search_param = min(96, max(48, js_round(width / 20)))
-    flt = (
-        f"minterpolate=fps={q}:mi_mode=mci:mc_mode=aobmc:"
-        f"me_mode=bidir:vsbmc=1:search_param={search_param}:scd=none"
-    )
-
-    proc = subprocess.Popen(
-        [
-            ffmpeg,
-            "-v",
-            "error",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            pix_fmt,
-            "-s",
-            f"{width}x{height}",
-            "-r",
-            "1",
-            "-i",
-            "pipe:0",
-            "-vf",
-            flt,
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            pix_fmt,
-            "pipe:1",
-        ],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-
-    payload = frame_a + frame_b + frame_b
-    try:
-        out_buf, err_buf = proc.communicate(input=payload)
-    except Exception:
-        try:
-            proc.kill()
-        except Exception:
-            pass
-        proc.wait()
-        raise
-
-    if cancel_event and cancel_event.is_set():
-        raise CancelledError("CANCELLED")
-
-    if proc.returncode != 0:
-        err_str = err_buf.decode("utf-8", errors="replace").strip()
-        raise RuntimeError(f"FFmpeg minterpolate error ({proc.returncode}): {err_str}")
-
-    produced = len(out_buf) // frame_bytes
     is_10bit = pix_fmt == "yuv420p10le"
     results: list[bytes] = []
     for ph in phases:
-        idx = min(q - 1, max(1, js_round(ph * q)))
-        if idx < produced:
-            results.append(out_buf[idx * frame_bytes : (idx + 1) * frame_bytes])
+        if cancel_event and cancel_event.is_set():
+            raise CancelledError("CANCELLED")
+
+        # Output ticks start at the first input frame, so fps=q/k renders only phase k/q;
+        # before the midpoint the pair is swapped to keep that tick the only one inside it.
+        k = min(q - 1, max(1, js_round(ph * q)))
+        first, second, steps = (frame_a, frame_b, k) if 2 * k >= q else (frame_b, frame_a, q - k)
+        flt = (
+            f"minterpolate=fps={q}/{steps}:mi_mode=mci:mc_mode=aobmc:"
+            f"me_mode=bidir:vsbmc=1:search_param={search_param}:scd=none"
+        )
+
+        proc = subprocess.Popen(
+            [
+                ffmpeg,
+                "-v",
+                "error",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                pix_fmt,
+                "-s",
+                f"{width}x{height}",
+                "-r",
+                "1",
+                "-i",
+                "pipe:0",
+                "-vf",
+                flt,
+                "-frames:v",
+                "2",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                pix_fmt,
+                "pipe:1",
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+
+        # communicate() writes stdin in PIPE_BUF chunks under the GIL, which serializes
+        # parallel workers; one blocking write on a thread releases it.
+        def feed() -> None:
+            assert proc.stdin is not None
+            try:
+                proc.stdin.write(first + second + second)
+                proc.stdin.close()
+            except OSError:
+                pass
+
+        err_chunks: list[bytes] = []
+        feeder = threading.Thread(target=feed, daemon=True)
+        drainer = threading.Thread(target=lambda: err_chunks.append(proc.stderr.read()), daemon=True)
+        feeder.start()
+        drainer.start()
+        try:
+            assert proc.stdout is not None
+            out_buf = proc.stdout.read()
+            proc.wait()
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            proc.wait()
+            raise
+        finally:
+            feeder.join()
+            drainer.join()
+        err_buf = b"".join(err_chunks)
+
+        if cancel_event and cancel_event.is_set():
+            raise CancelledError("CANCELLED")
+
+        if proc.returncode != 0:
+            err_str = err_buf.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"FFmpeg minterpolate error ({proc.returncode}): {err_str}")
+
+        if len(out_buf) >= 2 * frame_bytes:
+            results.append(out_buf[frame_bytes : 2 * frame_bytes])
         else:
             results.append(blend_raw_frames(frame_a, frame_b, ph, is_10bit))
     return results
@@ -618,6 +644,26 @@ def render_with_ffmpeg_engine(
         encoder.stdin.write(buf)
         encoder.stdin.flush()
 
+    # Interpolation is one subprocess per pair, so pairs run in parallel and are written
+    # in plan order. RIFE stays serial: concurrent GPU runs are untested.
+    workers = 1 if rife_bin else (os.cpu_count() or 1)
+    pool = ThreadPoolExecutor(max_workers=workers)
+    pending: collections.deque[tuple[Future, bool]] = collections.deque()
+
+    def write_ready(max_pending: int) -> None:
+        nonlocal replaced_count
+        while pending and (len(pending) > max_pending or pending[0][0].done()):
+            fut, interpolated = pending.popleft()
+            for f in fut.result():
+                write_output_frame(f)
+                if interpolated:
+                    replaced_count += 1
+
+    def push(frames: list[bytes], interpolated: bool = False) -> None:
+        fut: Future = Future()
+        fut.set_result(frames)
+        pending.append((fut, interpolated))
+
     try:
         if cancel_event and cancel_event.is_set():
             raise CancelledError("CANCELLED")
@@ -650,7 +696,8 @@ def render_with_ffmpeg_engine(
 
                 if buf_a is not None and buf_b is not None:
                     if rife_bin:
-                        interp_frames = interpolate_phases_rife(
+                        fut = pool.submit(
+                            interpolate_phases_rife,
                             ffmpeg,
                             rife_bin,
                             buf_a,
@@ -663,7 +710,8 @@ def render_with_ffmpeg_engine(
                             cancel_event,
                         )
                     else:
-                        interp_frames = interpolate_phases_ffmpeg_mci(
+                        fut = pool.submit(
+                            interpolate_phases_ffmpeg_mci,
                             ffmpeg,
                             buf_a,
                             buf_b,
@@ -674,15 +722,11 @@ def render_with_ffmpeg_engine(
                             frame_bytes,
                             cancel_event,
                         )
-
-                    for f in interp_frames:
-                        write_output_frame(f)
-                        replaced_count += 1
+                    pending.append((fut, True))
                 elif buf_a is not None or buf_b is not None:
                     fallback_buf = buf_a if buf_a is not None else buf_b
                     assert fallback_buf is not None
-                    for _ in batch_phases:
-                        write_output_frame(fallback_buf)
+                    push([fallback_buf] * len(batch_phases))
 
                 evict_through(look - 1)
                 out_idx = look
@@ -691,9 +735,11 @@ def render_with_ffmpeg_engine(
                 decode_up_to(src_idx)
                 src = cache.get(src_idx)
                 if src is not None:
-                    write_output_frame(src)
+                    push([src])
                 evict_through(out_idx)
                 out_idx += 1
+
+            write_ready(2 * workers)
 
             now = time.monotonic()
             if on_progress and (now - last_progress_ms) >= 0.07:
@@ -703,6 +749,8 @@ def render_with_ffmpeg_engine(
                     pct,
                     f"Frame {out_idx} of {total_out} · {replaced_count}/{total_targets} interpolated",
                 )
+
+        write_ready(0)
 
         if on_progress:
             on_progress(0.97, "Finalizing file…")
@@ -761,3 +809,5 @@ def render_with_ffmpeg_engine(
         except Exception:
             pass
         raise
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)

@@ -161,7 +161,7 @@ See `deploy/nginx-fluidflow.conf` for a ready-to-use Nginx server block:
 
 ## Verification & Tests
 
-Run the Phase 1 1:1 parity & end-to-end CLI suite:
+Run the command-line end-to-end suite:
 
 ```bash
 python3 tests/test_parity.py

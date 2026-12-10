@@ -19,7 +19,7 @@ fluidflow/
 │   └── renderer.py       # Output path builder + render_clip() orchestration
 ├── fluidflow_cli.py        # CLI & PHP bridge (capabilities, analyze, recompute, render, flow)
 ├── tests/
-│   ├── test_parity.py    # Baseline parity & E2E CLI test (optional app.asar cross-check)
+│   ├── test_parity.py    # End-to-end CLI test on a synthetic clip
 │   └── test_web_api.py   # Phase 2 PHP + JS web API & Range streaming E2E test
 ├── web/                  # Phase 2 PHP + vanilla JS/CSS web UI
 ├── deploy/               # LAN Nginx + PHP-FPM config
@@ -35,8 +35,7 @@ fluidflow/
 
 - **OS / Runtime**: Ubuntu Linux (`python3` 3.10.12, `php` 8.1.2, `ffmpeg` 4.4.2, `ffprobe`).
 - **Python libraries available**: `numpy` 2.2.6, `cv2` 5.0.0, `scipy` 1.15.3, `PIL` 11.3.0, `numba` 0.62.1 (`torch` is not installed).
-- **Node**: optional, on `PATH` (used only by `tests/test_parity.py` to run `engine-bundle.cjs` for parity verification).
-- **Optical flow choice**: Keep the Numba-accelerated 2-level block-matching optical flow in `fluidflow/analyzer.py` (do not replace with OpenCV dense flow), as all Fluidflow thresholds were tuned against it and it maintains 1:1 parity.
+- **Optical flow choice**: Keep the Numba-accelerated 2-level block-matching optical flow in `fluidflow/analyzer.py` (do not replace with OpenCV dense flow), as all Fluidflow thresholds were tuned against it.
 
 ---
 
@@ -67,7 +66,7 @@ python3 tests/test_parity.py
 python3 tests/test_web_api.py
 ```
 
-Expected: `capabilities` returns valid JSON; `test_parity.py` exits `0` with `diffs`/`steps`/`residuals` max abs diff `0.00000000`, `colorDiffs` `< 1e-4`, 100% identical `cuts`/`hitchFrames`/`targets`/`shots`/`plan`, and `hitchesAfter == 0`; `test_web_api.py` exits `0` confirming PHP lint, JS syntax check, chunked upload, background analysis/render, synchronous recompute, HTTP 206 Range streaming, local browse/import, and cleanup.
+Expected: `capabilities` returns valid JSON; `test_parity.py` exits `0` with hitches detected on the synthetic clip and `hitchesAfter == 0` after render; `test_web_api.py` exits `0` confirming PHP lint, JS syntax check, chunked upload, background analysis/render, synchronous recompute, HTTP 206 Range streaming, local browse/import, and cleanup.
 
 ---
 

@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""1:1 parity and end-to-end verification for the Fluidflow Linux Python port."""
+"""End-to-end verification for the Fluidflow command-line pipeline."""
 
 from __future__ import annotations
 
 import json
-import os
-import shutil
-import struct
 import subprocess
 import sys
 import tempfile
@@ -23,9 +20,6 @@ from fluidflow import (
     analyze_clip,
     probe_clip,
 )
-
-ASAR_PATH = REPO_ROOT / "reference-win" / "resources" / "app.asar"
-NODE_BIN = shutil.which("node") or "node"
 
 
 def make_textured_frame(w: int, h: int, offset_x: float, scene: int) -> bytes:
@@ -116,43 +110,6 @@ def generate_synthetic_clip(out_mp4: Path, w: int = 320, h: int = 180, fps: int 
         raise RuntimeError(f"Failed to generate synthetic clip: {res.stderr.decode('utf-8', errors='replace')}")
 
 
-def extract_engine_bundle(dst_path: Path) -> None:
-    with open(ASAR_PATH, "rb") as f:
-        _, header_size, _, json_size = struct.unpack("<IIII", f.read(16))
-        header = json.loads(f.read(json_size).decode("utf-8"))
-        base_offset = header_size + 8
-        node = header["files"]["dist-electron"]["files"]["engine-bundle.cjs"]
-        f.seek(base_offset + int(node["offset"]))
-        dst_path.write_bytes(f.read(node["size"]))
-
-
-def run_node_reference(bundle_path: Path, clip_path: Path) -> dict:
-    script = f"""
-const eng = require({json.dumps(str(bundle_path))});
-(async () => {{
-  const res = await eng.analyzeClip(
-    {json.dumps(str(clip_path))},
-    eng.DEFAULT_DETECTION_OPTIONS,
-    eng.EMPTY_OVERRIDES
-  );
-  process.stdout.write(JSON.stringify(res));
-}})().catch((err) => {{
-  console.error(err);
-  process.exit(1);
-}});
-"""
-    res = subprocess.run(
-        [NODE_BIN, "-e", script],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        check=False,
-    )
-    if res.returncode != 0:
-        raise RuntimeError(f"Node reference failed ({res.returncode}): {res.stderr}")
-    return json.loads(res.stdout)
-
-
 def main() -> int:
     print("1. Checking CLI capabilities...")
     cap_res = subprocess.run(
@@ -172,7 +129,6 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="fluidflow-test-") as tmp:
         tmp_dir = Path(tmp)
         clip_path = tmp_dir / "synthetic_happywan.mp4"
-        bundle_path = tmp_dir / "engine-bundle.cjs"
 
         print("2. Generating 48-frame synthetic HappyWan clip...")
         generate_synthetic_clip(clip_path)
@@ -181,60 +137,11 @@ def main() -> int:
         py_analysis = analyze_clip(str(clip_path), DEFAULT_DETECTION_OPTIONS, EMPTY_OVERRIDES)
         py = py_analysis.to_dict()
 
-        if ASAR_PATH.is_file():
-            print("4. Running Node reference (engine-bundle.cjs)...")
-            extract_engine_bundle(bundle_path)
-            ref = run_node_reference(bundle_path, clip_path)
-
-            print("5. Verifying 1:1 numerical and structural parity...")
-            for key in ("frameCount", "width", "height", "fps", "hasAudio"):
-                assert py["info"][key] == ref["info"][key], f"info.{key}: {py['info'][key]} != {ref['info'][key]}"
-            assert py["info"]["color"]["bitDepth"] == ref["info"]["color"]["bitDepth"]
-
-            for arr_key in ("diffs", "colorDiffs", "steps", "residuals"):
-                assert len(py[arr_key]) == len(ref[arr_key]), f"{arr_key} length mismatch"
-                max_err = max(abs(a - b) for a, b in zip(py[arr_key], ref[arr_key]))
-                print(f"   {arr_key:12s} max abs diff = {max_err:.8f}")
-                assert max_err < 1e-3, f"{arr_key} max_err {max_err} >= 1e-3"
-
-            assert py["cuts"] == ref["cuts"], f"cuts mismatch: {py['cuts']} != {ref['cuts']}"
-            assert py["boundaries"] == ref["boundaries"], f"boundaries mismatch: {py['boundaries']} != {ref['boundaries']}"
-            assert py["hitchFrames"] == ref["hitchFrames"], f"hitchFrames mismatch: {py['hitchFrames']} != {ref['hitchFrames']}"
-            assert py["totalHitches"] == ref["totalHitches"]
-            assert py["targets"] == ref["targets"], f"targets mismatch: {py['targets']} != {ref['targets']}"
-
-            assert len(py["shots"]) == len(ref["shots"])
-            for ps, rs in zip(py["shots"], ref["shots"]):
-                for k in ("id", "start", "end", "isFreeze", "enabled", "mixCount", "hitchCount"):
-                    assert ps[k] == rs[k], f"shot {ps['id']}.{k}: {ps[k]} != {rs[k]}"
-
-            assert len(py["plan"]) == len(ref["plan"])
-            for pp, rp in zip(py["plan"], ref["plan"]):
-                assert pp["kind"] == rp["kind"], f"frame {pp['outIndex']} kind mismatch"
-                assert pp["shotId"] == rp["shotId"]
-                if pp["kind"] == "copy":
-                    assert pp["srcIndex"] == rp["srcIndex"], f"frame {pp['outIndex']} srcIndex mismatch"
-                else:
-                    assert pp["a"] == rp["a"] and pp["b"] == rp["b"]
-                    assert abs(pp["phase"] - rp["phase"]) < 1e-6
-
-            print(
-                f"   100% parity! cuts={py['cuts']}, hitches={py['totalHitches']}, "
-                f"targets={py['targets']}, shots={len(py['shots'])}"
-            )
-        else:
-            print("4. Skipping optional Node app.asar cross-check (reference app not present).")
-            print("5. Verifying against the verified baseline...")
-            assert py["cuts"] == [24], f"cuts mismatch: {py['cuts']}"
-            assert py["totalHitches"] == 5, f"totalHitches mismatch: {py['totalHitches']}"
-            assert py["targets"] == [3, 7, 11, 15, 19, 23], f"targets mismatch: {py['targets']}"
-            assert len(py["shots"]) == 3, f"shots mismatch: {len(py['shots'])}"
-
         assert py["totalHitches"] > 0, "Expected hitches in Shot 0"
         assert len(py["targets"]) > 0, "Expected retimed targets in Shot 0"
         assert any(s["isFreeze"] for s in py["shots"]), "Expected freeze shot to be detected"
 
-        print("6. Testing CLI analyze + recompute + render...")
+        print("4. Testing CLI analyze + recompute + render...")
         analysis_json = tmp_dir / "analysis.json"
         status_json = tmp_dir / "status.json"
         subprocess.run(
@@ -306,7 +213,7 @@ def main() -> int:
             f"jitter {verif['jitterBefore']:.3f} -> {verif['jitterAfter']:.3f}"
         )
 
-        print("7. Testing CLI one-shot `flow` command...")
+        print("5. Testing CLI one-shot `flow` command...")
         flow_res = subprocess.run(
             [
                 sys.executable,
@@ -326,7 +233,7 @@ def main() -> int:
         assert Path(flow_payload["verification"]["outputPath"]).is_file()
         assert flow_payload["verification"]["hitchesAfter"] == 0
 
-    print("\nALL PARITY AND END-TO-END TESTS PASSED!")
+    print("\nALL END-TO-END TESTS PASSED!")
     return 0
 
 

@@ -50,6 +50,18 @@ Licensed under the [MIT License](LICENSE).
 
 The CLI entrypoint is `fluidflow_cli.py` at the repository root.
 
+[Developer & Agent Onboarding Guide](docs/development.md)
+
+### For Agents
+
+```text
+Read docs/development.md and follow it before changing this repository. Preserve the optical-flow implementation, the rounding and pipe-safety rules, and the JSON field names. After an engine or CLI change, run:
+
+python3 fluidflow_cli.py capabilities
+python3 tests/test_parity.py
+python3 tests/test_web_api.py
+```
+
 ### One-Shot Flow (`flow`)
 
 Analyze and render a clip in one command:
@@ -159,7 +171,7 @@ See `deploy/nginx-fluidflow.conf` for a ready-to-use Nginx server block:
 
 ---
 
-## Verification & Tests
+## Optional: Verification & Tests
 
 Run the command-line end-to-end suite:
 
@@ -167,7 +179,7 @@ Run the command-line end-to-end suite:
 python3 tests/test_parity.py
 ```
 
-Run the Phase 2 web API, chunked upload, background worker, and Range streaming suite:
+Run the web API, chunked upload, background worker, and Range streaming suite:
 
 ```bash
 python3 tests/test_web_api.py

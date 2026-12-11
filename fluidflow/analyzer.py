@@ -6,9 +6,11 @@ Exact 1:1 port of electron/engine/analyzer.ts, accelerated with Numba.
 from __future__ import annotations
 
 import math
+import os
 import subprocess
 import threading
 import time
+from concurrent.futures import Executor, ThreadPoolExecutor
 from typing import Callable, Optional
 
 import numpy as np
@@ -29,6 +31,8 @@ ANALYSIS_WIDTH = 480
 H_BINS = 32
 S_BINS = 16
 HIST_LEN = H_BINS * S_BINS
+FLOW_BLOCK = 16
+FLOW_MARGIN = 16
 
 
 @njit(cache=True)
@@ -156,124 +160,134 @@ def _half_sad(half_a: np.ndarray, half_b: np.ndarray, hw: int, half_block: int, 
     return sad
 
 
-@njit(cache=True)
-def _estimate_flow_mags_and_residual(
+@njit(cache=True, nogil=True)
+def _flow_row(
     frame_a: np.ndarray,
     frame_b: np.ndarray,
+    half_a: np.ndarray,
+    half_b: np.ndarray,
     w: int,
     h: int,
-) -> tuple[np.ndarray, float, bool]:
-    block_size = 16
+    ry: int,
+    mags: np.ndarray,
+    block_res: np.ndarray,
+) -> None:
+    block_size = FLOW_BLOCK
     max_search = 48
-    margin = 16
-    cols = (w - 2 * margin) // block_size
-    rows = (h - 2 * margin) // block_size
-
-    if cols < 2 or rows < 2:
-        return np.empty(0, dtype=np.float64), mean_abs_diff(frame_a, frame_b), True
-
+    cols = (w - 2 * FLOW_MARGIN) // block_size
+    rows = (h - 2 * FLOW_MARGIN) // block_size
     start_x = (w - cols * block_size) // 2
     start_y = (h - rows * block_size) // 2
     sample_count = float((block_size >> 1) * (block_size >> 1))  # 64.0
 
-    half_a, hw, hh = _downsample2x(frame_a, w, h)
-    half_b, _, _ = _downsample2x(frame_b, w, h)
+    hw = w >> 1
+    hh = h >> 1
     half_block = block_size >> 1  # 8
     half_max_r = max_search >> 1  # 24
 
-    total_blocks = rows * cols
-    mags = np.empty(total_blocks, dtype=np.float64)
-    residual_sum = 0.0
-    block_idx = 0
+    by = start_y + ry * block_size
+    hby = by >> 1
+    for rx in range(cols):
+        block_idx = ry * cols + rx
+        bx = start_x + rx * block_size
+        hbx = bx >> 1
 
-    for ry in range(rows):
-        by = start_y + ry * block_size
-        hby = by >> 1
-        for rx in range(cols):
-            bx = start_x + rx * block_size
-            hbx = bx >> 1
+        zero_sad = _block_sad(frame_a, frame_b, w, block_size, bx, by, 0, 0)
+        zero_mad = float(zero_sad) / sample_count
+        if zero_mad < 0.25:
+            mags[block_idx] = 0.0
+            block_res[block_idx] = zero_mad
+            continue
 
-            zero_sad = _block_sad(frame_a, frame_b, w, block_size, bx, by, 0, 0)
-            zero_mad = float(zero_sad) / sample_count
-            if zero_mad < 0.25:
-                mags[block_idx] = 0.0
-                block_idx += 1
-                residual_sum += zero_mad
-                continue
+        mean_val = 0.0
+        for py in range(0, block_size, 4):
+            row_a = (by + py) * w + bx
+            for px in range(0, block_size, 4):
+                mean_val += float(frame_a[row_a + px])
+        mean_val /= 16.0
 
-            mean_val = 0.0
-            for py in range(0, block_size, 4):
-                row_a = (by + py) * w + bx
-                for px in range(0, block_size, 4):
-                    mean_val += float(frame_a[row_a + px])
-            mean_val /= 16.0
+        tex_var = 0.0
+        for py in range(0, block_size, 4):
+            row_a = (by + py) * w + bx
+            for px in range(0, block_size, 4):
+                d = float(frame_a[row_a + px]) - mean_val
+                tex_var += -d if d < 0.0 else d
+        if tex_var / 16.0 < 3.0:
+            mags[block_idx] = 0.0
+            block_res[block_idx] = zero_mad
+            continue
 
-            tex_var = 0.0
-            for py in range(0, block_size, 4):
-                row_a = (by + py) * w + bx
-                for px in range(0, block_size, 4):
-                    d = float(frame_a[row_a + px]) - mean_val
-                    tex_var += -d if d < 0.0 else d
-            if tex_var / 16.0 < 3.0:
-                mags[block_idx] = 0.0
-                block_idx += 1
-                residual_sum += zero_mad
-                continue
+        # Stage 1: Half-res coarse search over +-24
+        h_min_dx = max(-half_max_r, -hbx)
+        h_max_dx = min(half_max_r, hw - half_block - hbx)
+        h_min_dy = max(-half_max_r, -hby)
+        h_max_dy = min(half_max_r, hh - half_block - hby)
 
-            # Stage 1: Half-res coarse search over +-24
-            h_min_dx = max(-half_max_r, -hbx)
-            h_max_dx = min(half_max_r, hw - half_block - hbx)
-            h_min_dy = max(-half_max_r, -hby)
-            h_max_dy = min(half_max_r, hh - half_block - hby)
+        best_hdx = 0
+        best_hdy = 0
+        best_hcost = float(_half_sad(half_a, half_b, hw, half_block, hbx, hby, 0, 0))
 
-            best_hdx = 0
-            best_hdy = 0
-            best_hcost = float(_half_sad(half_a, half_b, hw, half_block, hbx, hby, 0, 0))
+        for hdy in range(h_min_dy, h_max_dy + 1, 2):
+            for hdx in range(h_min_dx, h_max_dx + 1, 2):
+                if hdx == 0 and hdy == 0:
+                    continue
+                sad = _half_sad(half_a, half_b, hw, half_block, hbx, hby, hdx, hdy)
+                cost = float(sad) + float(abs(hdx) + abs(hdy)) * 2.2
+                if cost < best_hcost:
+                    best_hcost = cost
+                    best_hdx = hdx
+                    best_hdy = hdy
 
-            for hdy in range(h_min_dy, h_max_dy + 1, 2):
-                for hdx in range(h_min_dx, h_max_dx + 1, 2):
-                    if hdx == 0 and hdy == 0:
-                        continue
-                    sad = _half_sad(half_a, half_b, hw, half_block, hbx, hby, hdx, hdy)
-                    cost = float(sad) + float(abs(hdx) + abs(hdy)) * 2.2
-                    if cost < best_hcost:
-                        best_hcost = cost
-                        best_hdx = hdx
-                        best_hdy = hdy
+        # Refine half-res (+-1 step 1)
+        ref_hdx = best_hdx
+        ref_hdy = best_hdy
+        ref_hcost = best_hcost
+        r_min_dy = max(h_min_dy, best_hdy - 1)
+        r_max_dy = min(h_max_dy, best_hdy + 1)
+        r_min_dx = max(h_min_dx, best_hdx - 1)
+        r_max_dx = min(h_max_dx, best_hdx + 1)
+        for hdy in range(r_min_dy, r_max_dy + 1):
+            for hdx in range(r_min_dx, r_max_dx + 1):
+                sad = _half_sad(half_a, half_b, hw, half_block, hbx, hby, hdx, hdy)
+                cost = float(sad) + float(abs(hdx) + abs(hdy)) * 2.2
+                if cost < ref_hcost:
+                    ref_hcost = cost
+                    ref_hdx = hdx
+                    ref_hdy = hdy
 
-            # Refine half-res (+-1 step 1)
-            ref_hdx = best_hdx
-            ref_hdy = best_hdy
-            ref_hcost = best_hcost
-            r_min_dy = max(h_min_dy, best_hdy - 1)
-            r_max_dy = min(h_max_dy, best_hdy + 1)
-            r_min_dx = max(h_min_dx, best_hdx - 1)
-            r_max_dx = min(h_max_dx, best_hdx + 1)
-            for hdy in range(r_min_dy, r_max_dy + 1):
-                for hdx in range(r_min_dx, r_max_dx + 1):
-                    sad = _half_sad(half_a, half_b, hw, half_block, hbx, hby, hdx, hdy)
-                    cost = float(sad) + float(abs(hdx) + abs(hdy)) * 2.2
-                    if cost < ref_hcost:
-                        ref_hcost = cost
-                        ref_hdx = hdx
-                        ref_hdy = hdy
+        # Stage 2: Full-res fine refinement
+        f_min_x = max(-max_search, -bx)
+        f_max_x = min(max_search, w - block_size - bx)
+        f_min_y = max(-max_search, -by)
+        f_max_y = min(max_search, h - block_size - by)
 
-            # Stage 2: Full-res fine refinement
-            f_min_x = max(-max_search, -bx)
-            f_max_x = min(max_search, w - block_size - bx)
-            f_min_y = max(-max_search, -by)
-            f_max_y = min(max_search, h - block_size - by)
+        fine_dx = 0
+        fine_dy = 0
+        fine_cost = float(zero_sad)
+        fine_sad = zero_sad
 
-            fine_dx = 0
-            fine_dy = 0
-            fine_cost = float(zero_sad)
-            fine_sad = zero_sad
+        # Window around (0, 0) radius 4
+        y0 = max(f_min_y, -4)
+        y1 = min(f_max_y, 4)
+        x0 = max(f_min_x, -4)
+        x1 = min(f_max_x, 4)
+        for dy in range(y0, y1 + 1):
+            for dx in range(x0, x1 + 1):
+                sad = _block_sad(frame_a, frame_b, w, block_size, bx, by, dx, dy)
+                cost = float(sad) + float(abs(dx) + abs(dy)) * 1.1
+                if cost < fine_cost:
+                    fine_cost = cost
+                    fine_sad = sad
+                    fine_dx = dx
+                    fine_dy = dy
 
-            # Window around (0, 0) radius 4
-            y0 = max(f_min_y, -4)
-            y1 = min(f_max_y, 4)
-            x0 = max(f_min_x, -4)
-            x1 = min(f_max_x, 4)
+        pred_x = ref_hdx << 1
+        pred_y = ref_hdy << 1
+        if abs(pred_x) > 3 or abs(pred_y) > 3:
+            y0 = max(f_min_y, pred_y - 3)
+            y1 = min(f_max_y, pred_y + 3)
+            x0 = max(f_min_x, pred_x - 3)
+            x1 = min(f_max_x, pred_x + 3)
             for dy in range(y0, y1 + 1):
                 for dx in range(x0, x1 + 1):
                     sad = _block_sad(frame_a, frame_b, w, block_size, bx, by, dx, dy)
@@ -284,53 +298,32 @@ def _estimate_flow_mags_and_residual(
                         fine_dx = dx
                         fine_dy = dy
 
-            pred_x = ref_hdx << 1
-            pred_y = ref_hdy << 1
-            if abs(pred_x) > 3 or abs(pred_y) > 3:
-                y0 = max(f_min_y, pred_y - 3)
-                y1 = min(f_max_y, pred_y + 3)
-                x0 = max(f_min_x, pred_x - 3)
-                x1 = min(f_max_x, pred_x + 3)
-                for dy in range(y0, y1 + 1):
-                    for dx in range(x0, x1 + 1):
-                        sad = _block_sad(frame_a, frame_b, w, block_size, bx, by, dx, dy)
-                        cost = float(sad) + float(abs(dx) + abs(dy)) * 1.1
-                        if cost < fine_cost:
-                            fine_cost = cost
-                            fine_sad = sad
-                            fine_dx = dx
-                            fine_dy = dy
+        # Stage 3: Parabolic sub-pixel refinement
+        sub_dx = 0.0
+        if fine_dx > f_min_x and fine_dx < f_max_x:
+            s_l = _block_sad(frame_a, frame_b, w, block_size, bx, by, fine_dx - 1, fine_dy)
+            s_r = _block_sad(frame_a, frame_b, w, block_size, bx, by, fine_dx + 1, fine_dy)
+            denom = float(s_l - 2 * fine_sad + s_r)
+            if denom > 1.0:
+                sub_dx = max(-0.5, min(0.5, (0.5 * float(s_l - s_r)) / denom))
 
-            # Stage 3: Parabolic sub-pixel refinement
-            sub_dx = 0.0
-            if fine_dx > f_min_x and fine_dx < f_max_x:
-                s_l = _block_sad(frame_a, frame_b, w, block_size, bx, by, fine_dx - 1, fine_dy)
-                s_r = _block_sad(frame_a, frame_b, w, block_size, bx, by, fine_dx + 1, fine_dy)
-                denom = float(s_l - 2 * fine_sad + s_r)
-                if denom > 1.0:
-                    sub_dx = max(-0.5, min(0.5, (0.5 * float(s_l - s_r)) / denom))
+        sub_dy = 0.0
+        if fine_dy > f_min_y and fine_dy < f_max_y:
+            s_u = _block_sad(frame_a, frame_b, w, block_size, bx, by, fine_dx, fine_dy - 1)
+            s_d = _block_sad(frame_a, frame_b, w, block_size, bx, by, fine_dx, fine_dy + 1)
+            denom = float(s_u - 2 * fine_sad + s_d)
+            if denom > 1.0:
+                sub_dy = max(-0.5, min(0.5, (0.5 * float(s_u - s_d)) / denom))
 
-            sub_dy = 0.0
-            if fine_dy > f_min_y and fine_dy < f_max_y:
-                s_u = _block_sad(frame_a, frame_b, w, block_size, bx, by, fine_dx, fine_dy - 1)
-                s_d = _block_sad(frame_a, frame_b, w, block_size, bx, by, fine_dx, fine_dy + 1)
-                denom = float(s_u - 2 * fine_sad + s_d)
-                if denom > 1.0:
-                    sub_dy = max(-0.5, min(0.5, (0.5 * float(s_u - s_d)) / denom))
+        if float(fine_sad) < float(zero_sad) * 0.92:
+            fx = float(fine_dx) + sub_dx
+            fy = float(fine_dy) + sub_dy
+        else:
+            fx = sub_dx * 0.5
+            fy = sub_dy * 0.5
 
-            if float(fine_sad) < float(zero_sad) * 0.92:
-                fx = float(fine_dx) + sub_dx
-                fy = float(fine_dy) + sub_dy
-            else:
-                fx = sub_dx * 0.5
-                fy = sub_dy * 0.5
-
-            mags[block_idx] = math.hypot(fx, fy)
-            block_idx += 1
-            residual_sum += float(fine_sad) / sample_count
-
-    residual = (residual_sum / float(total_blocks)) if total_blocks > 0 else 0.0
-    return mags, residual, False
+        mags[block_idx] = math.hypot(fx, fy)
+        block_res[block_idx] = float(fine_sad) / sample_count
 
 
 def estimate_flow_and_residual(
@@ -338,13 +331,24 @@ def estimate_flow_and_residual(
     frame_b: np.ndarray,
     w: int,
     h: int,
+    pool: Optional[Executor] = None,
 ) -> tuple[float, float]:
-    mags, residual, fallback = _estimate_flow_mags_and_residual(frame_a, frame_b, w, h)
-    if fallback:
-        return 0.0, float(residual)
+    cols = (w - 2 * FLOW_MARGIN) // FLOW_BLOCK
+    rows = (h - 2 * FLOW_MARGIN) // FLOW_BLOCK
+    if cols < 2 or rows < 2:
+        return 0.0, float(mean_abs_diff(frame_a, frame_b))
+
+    half_a, _, _ = _downsample2x(frame_a, w, h)
+    half_b, _, _ = _downsample2x(frame_b, w, h)
+    mags = np.empty(rows * cols, dtype=np.float64)
+    block_res = np.empty(rows * cols, dtype=np.float64)
+    # Rows are independent and _flow_row releases the GIL, so pool threads search rows in parallel.
+    run = map if pool is None else pool.map
+    list(run(lambda ry: _flow_row(frame_a, frame_b, half_a, half_b, w, h, ry, mags, block_res), range(rows)))
+
     mags_list = mags.tolist()
     step = 0.5 * (median(mags_list) + percentile(mags_list, 0.9))
-    return step, float(residual)
+    return step, sum(block_res.tolist()) / float(rows * cols)
 
 
 @njit(cache=True)
@@ -449,6 +453,7 @@ def analyze_clip(
         "pipe:1",
     ]
 
+    flow_pool = ThreadPoolExecutor(max_workers=os.cpu_count() or 1)
     proc = subprocess.Popen(
         args,
         stdin=subprocess.DEVNULL,
@@ -498,7 +503,7 @@ def analyze_clip(
             assert prev_gray is not None and prev_hist is not None
             d = mean_abs_diff(prev_gray, gray)
             c = bhattacharyya_distance(prev_hist, hist)
-            step, residual = estimate_flow_and_residual(prev_gray, gray, w, h)
+            step, residual = estimate_flow_and_residual(prev_gray, gray, w, h, flow_pool)
 
             diffs.append(float(d))
             steps.append(float(step))
@@ -535,6 +540,8 @@ def analyze_clip(
             pass
         proc.wait()
         raise
+    finally:
+        flow_pool.shutdown()
 
     if len(diffs) < 2:
         raise RuntimeError("Video contains too few frames to analyze.")

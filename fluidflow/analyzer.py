@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import os
 import subprocess
 import threading
 import time
@@ -13,7 +12,7 @@ from typing import Callable, Optional
 import numpy as np
 from numba import njit
 
-from .binaries import passthrough_fps_args, resolve_ffmpeg_path
+from .binaries import passthrough_fps_args, resolve_ffmpeg_path, usable_cpu_count
 from .detector import median, percentile, run_detection
 from .probe import probe_clip
 from .types import (
@@ -450,7 +449,7 @@ def analyze_clip(
         "pipe:1",
     ]
 
-    flow_pool = ThreadPoolExecutor(max_workers=os.cpu_count() or 1)
+    flow_pool = ThreadPoolExecutor(max_workers=usable_cpu_count())
     proc = subprocess.Popen(
         args,
         stdin=subprocess.DEVNULL,

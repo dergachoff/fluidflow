@@ -18,7 +18,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from .analyzer import _read_exact, downsample_y_plane, estimate_flow_and_residual
-from .binaries import detect_capabilities, passthrough_fps_args, resolve_ffmpeg_path, resolve_rife_path
+from .binaries import detect_capabilities, passthrough_fps_args, resolve_ffmpeg_path, resolve_rife_path, usable_cpu_count
 from .detector import evaluate_verification
 from .types import (
     AnalysisData,
@@ -642,7 +642,7 @@ def render_with_ffmpeg_engine(
 
     # Interpolation is one subprocess per pair, so pairs run in parallel and are written
     # in plan order. RIFE stays serial: concurrent GPU runs are untested.
-    workers = 1 if rife_bin else (os.cpu_count() or 1)
+    workers = 1 if rife_bin else usable_cpu_count()
     pool = ThreadPoolExecutor(max_workers=workers)
     pending: collections.deque[tuple[Future, bool]] = collections.deque()
 

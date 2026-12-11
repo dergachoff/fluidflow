@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import platform
 import re
@@ -13,6 +14,27 @@ from typing import Optional
 from .types import EngineCapabilities
 
 _cached_caps: Optional[EngineCapabilities] = None
+
+
+def usable_cpu_count() -> int:
+    """CPUs this process may use: the OS count, capped by any cgroup v2 CPU quota on its path."""
+    count = (os.process_cpu_count() if hasattr(os, "process_cpu_count") else os.cpu_count()) or 1
+    try:
+        with open("/proc/self/cgroup") as f:
+            path = next(line[3:].rstrip("\n") for line in f if line.startswith("0::"))
+    except (OSError, ValueError, StopIteration):
+        return count
+    while True:
+        try:
+            with open(os.path.join("/sys/fs/cgroup", path.lstrip("/"), "cpu.max")) as f:
+                quota, period = f.read().split()
+            if quota != "max":
+                count = min(count, max(1, math.ceil(int(quota) / int(period))))
+        except (OSError, ValueError):
+            pass
+        if path in ("", "/"):
+            return count
+        path = os.path.dirname(path)
 
 
 def _find_binary(name: str, env_var: str, custom_path: Optional[str] = None) -> Optional[str]:

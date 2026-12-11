@@ -1,4 +1,4 @@
-"""Video metadata probing via ffprobe, matching probe.ts."""
+"""Video metadata probing via ffprobe."""
 
 from __future__ import annotations
 

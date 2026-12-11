@@ -1,7 +1,4 @@
-"""4-beat Takt cadence detector, 3-signal cut detector, and retiming planner.
-
-Exact 1:1 port of electron/engine/detector.ts.
-"""
+"""4-beat Takt cadence detector, 3-signal cut detector, and retiming planner."""
 
 from __future__ import annotations
 

@@ -1,7 +1,4 @@
-"""Render orchestration and output path builder.
-
-Ported from electron/engine/renderer.ts.
-"""
+"""Render orchestration and output path builder."""
 
 from __future__ import annotations
 

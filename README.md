@@ -1,12 +1,10 @@
 <p align="center">
-  <img src="wordmark.png" alt="Fluidflow" width="420">
+  <img src="wordmark.png" alt="Fluidflow" width="520">
 </p>
 
 # Fluidflow
 
 A standalone pro-tool that fixes the 4-frame cadence stutter common in AI-generated / HappyWan camera pans (where every 4th frame is a near-duplicate and the preceding frame jumps twice as far) without blurring clean motion or ghosting across scene cuts.
-
-Licensed under the [MIT License](LICENSE).
 
 ## Two ways to run it
 
@@ -186,5 +184,7 @@ python3 tests/test_web_api.py
 ```
 
 ---
+
+Free and open source. Fork it, share it, make it part of another tool. Licensed under the [MIT License](LICENSE).
 
 

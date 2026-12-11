@@ -44,8 +44,8 @@ fluidflow/
 
 Do not break these when editing the Python engine:
 
-1. **JavaScript rounding (`js_round`)**: Python's `round()` uses round-half-to-even; JS `Math.round()` rounds half toward `+∞` (`int(math.floor(x + 0.5))`). Always use `js_round()` from `fluidflow/types.py` for dimensions, `search_param`, `pick_quantized_divisor`, and bitrate calculations.
-2. **Exact percentile indexing**: `detector.py`'s `percentile(values, p)` uses `sorted[min(n - 1, max(0, int(math.floor((n - 1) * p))))]` to match `detector.ts` (do **not** swap in `np.percentile`, which interpolates).
+1. **Half-up rounding (`js_round`)**: Python's `round()` uses round-half-to-even. `js_round()` rounds half toward `+∞` (`int(math.floor(x + 0.5))`). Always use `js_round()` from `fluidflow/types.py` for dimensions, `search_param`, `pick_quantized_divisor`, and bitrate calculations.
+2. **Exact percentile indexing**: `detector.py`'s `percentile(values, p)` uses `sorted[min(n - 1, max(0, int(math.floor((n - 1) * p))))]`. Do **not** swap in `np.percentile`, which interpolates.
 3. **Numba uint8 subtraction**: Frame buffers are `uint8`. Inside `@njit(cache=True)` functions in `analyzer.py`, always cast pixel values to `np.int32` before subtracting (`np.int32(a) - np.int32(b)`) to prevent unsigned underflow.
 4. **Subprocess pipe safety**:
    - Drain `ffmpeg` `stderr` on background daemon threads whenever reading/writing `stdout`/`stdin`.
@@ -53,7 +53,7 @@ Do not break these when editing the Python engine:
 5. **Atomic status updates & cancellation**:
    - `fluidflow_cli.py` writes `--status-file` atomically via `<path>.tmp.<pid>` + `os.replace()`.
    - `SIGTERM` / `SIGINT` handlers set `cancel_event`, which kills child `ffmpeg` processes and triggers partial output file cleanup in `renderer.py`.
-6. **JSON schema compatibility**: `types.py` serializes using the exact camelCase keys from `types.ts` (`AnalysisData`, `ClipInfo`, `ShotInfo`, `FramePlanEntry`, `MixMarker`, `PostRenderVerification`, `EngineCapabilities`) so the PHP/JS frontend can consume CLI JSON directly.
+6. **JSON schema compatibility**: `types.py` serializes with camelCase keys (`AnalysisData`, `ClipInfo`, `ShotInfo`, `FramePlanEntry`, `MixMarker`, `PostRenderVerification`, `EngineCapabilities`) so the PHP/JS frontend can consume CLI JSON directly.
 7. **FFmpeg frame-rate flag**: Decode through `passthrough_fps_args()`. A hardcoded `-fps_mode` fails on 4.4.2; a hardcoded `-vsync` fails on 9.0 and later. Keep the MCI thread pool and the analysis row pool on for every version the probe accepts.
 
 ---

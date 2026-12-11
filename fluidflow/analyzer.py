@@ -1,7 +1,4 @@
-"""Motion, HSV histogram, and 2-level optical flow analysis.
-
-Exact 1:1 port of electron/engine/analyzer.ts, accelerated with Numba.
-"""
+"""Motion, HSV histogram, and 2-level optical flow analysis, accelerated with Numba."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Data models and constants matching the TypeScript schema."""
+"""Data models and constants."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ class CancelledError(Exception):
 
 
 def js_round(x: float) -> int:
-    """Match JavaScript Math.round(x) (round half toward +infinity for non-negative)."""
+    """Round half toward +infinity for non-negative values."""
     return int(math.floor(x + 0.5))
 
 

@@ -11,7 +11,7 @@ fluidflow/
 ├── fluidflow/
 │   ├── __init__.py       # Package exports
 │   ├── types.py          # Dataclasses + camelCase JSON serialization + js_round()
-│   ├── binaries.py       # Linux ffmpeg/ffprobe/rife-ncnn-vulkan + encoder discovery
+│   ├── binaries.py       # ffmpeg/ffprobe/rife discovery, -fps_mode / -vsync probe
 │   ├── probe.py          # ffprobe ClipInfo + ColorMetadata extraction
 │   ├── analyzer.py       # Numba-accelerated optical flow, MAD, HSV hist, analyze_clip()
 │   ├── detector.py       # 3-signal cut detection, freeze protection, Takt planner, verification
@@ -33,9 +33,10 @@ fluidflow/
 
 ## 2. Environment & Constraints
 
-- **OS / Runtime**: Ubuntu Linux (`python3` 3.10.12, `php` 8.1.2, `ffmpeg` 4.4.2, `ffprobe`).
+- **OS / Runtime**: Ubuntu Linux (`python3` 3.10.12, `php` 8.1.2, `ffprobe`). FFmpeg **4.4.2 through 9.x**, with `minterpolate` and `scale`. This machine is 4.4.2. FFmpeg 5.1 added `-fps_mode`; 9.0 removed `-vsync`.
+- **Frame-rate flag**: `passthrough_fps_args()` in `binaries.py` probes `ffmpeg -h long`. Analysis (`analyzer.py`) and the render decoder (`interpolator.py`) pass `-fps_mode passthrough` when that option is present, and `-vsync 0` otherwise. The parallel MCI render and the row-wise flow search run on every version that probe accepts.
 - **Python libraries available**: `numpy` 2.2.6, `cv2` 5.0.0, `scipy` 1.15.3, `PIL` 11.3.0, `numba` 0.62.1 (`torch` is not installed).
-- **Optical flow choice**: Keep the Numba-accelerated 2-level block-matching optical flow in `fluidflow/analyzer.py` (do not replace with OpenCV dense flow), as all Fluidflow thresholds were tuned against it.
+- **Optical flow choice**: Keep the Numba-accelerated 2-level block-matching optical flow in `fluidflow/analyzer.py` (do not replace with OpenCV dense flow), as all Fluidflow thresholds were tuned against it. Analysis maps block rows across a per-call thread pool; the kernel is `@njit(cache=True, nogil=True)`.
 
 ---
 
@@ -53,6 +54,7 @@ Do not break these when editing the Python engine:
    - `fluidflow_cli.py` writes `--status-file` atomically via `<path>.tmp.<pid>` + `os.replace()`.
    - `SIGTERM` / `SIGINT` handlers set `cancel_event`, which kills child `ffmpeg` processes and triggers partial output file cleanup in `renderer.py`.
 6. **JSON schema compatibility**: `types.py` serializes using the exact camelCase keys from `types.ts` (`AnalysisData`, `ClipInfo`, `ShotInfo`, `FramePlanEntry`, `MixMarker`, `PostRenderVerification`, `EngineCapabilities`) so the PHP/JS frontend can consume CLI JSON directly.
+7. **FFmpeg frame-rate flag**: Decode through `passthrough_fps_args()`. A hardcoded `-fps_mode` fails on 4.4.2; a hardcoded `-vsync` fails on 9.0 and later. Keep the MCI thread pool and the analysis row pool on for every version the probe accepts.
 
 ---
 

@@ -665,7 +665,7 @@ function renderMarkersPanel(job, curFrame, fps) {
         const disabled = m.enabled ? '' : 'row-disabled';
         return `
           <tr class="${disabled} ${active}">
-            <td><input type="checkbox" data-toggle-frame="${m.outIndex}" ${m.enabled ? 'checked' : ''} style="accent-color:#fff;cursor:pointer"></td>
+            <td><input type="checkbox" data-toggle-frame="${m.outIndex}" ${m.enabled ? 'checked' : ''} style="accent-color:#d4ff00;cursor:pointer"></td>
             <td class="mono">#${m.outIndex} · ${fmtTime(m.outIndex / fps)}</td>
             <td class="mono" style="color:var(--text-muted)">#${m.a} → #${m.b}</td>
             <td class="mono" style="color:var(--accent)">${m.phase.toFixed(2)}</td>
@@ -1038,7 +1038,7 @@ function drawTimelines(job) {
     const ctx = orig.getContext('2d');
     if (ctx) {
       ctx.scale(dpr, dpr);
-      ctx.fillStyle = '#07080b';
+      ctx.fillStyle = '#0e0f09';
       ctx.fillRect(0, 0, w, h);
 
       ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
@@ -1054,7 +1054,7 @@ function drawTimelines(job) {
       for (const m of a.markers) {
         const x = (m.outIndex / total) * w;
         if (m.enabled) {
-          ctx.fillStyle = 'rgba(255, 122, 26, 0.55)';
+          ctx.fillStyle = 'rgba(212, 255, 0, 0.55)';
           ctx.fillRect(x, 0, Math.max(1.5, w / total), h);
         } else {
           ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
@@ -1062,7 +1062,7 @@ function drawTimelines(job) {
         }
       }
 
-      ctx.fillStyle = '#ff7a1a';
+      ctx.fillStyle = '#d4ff00';
       for (const hf of a.hitchFrames) {
         ctx.fillRect((hf / total) * w, 0, 2, h);
       }
@@ -1089,12 +1089,12 @@ function drawTimelines(job) {
     const ctx = after.getContext('2d');
     if (ctx) {
       ctx.scale(dpr, dpr);
-      ctx.fillStyle = '#07090b';
+      ctx.fillStyle = '#0e0f09';
       ctx.fillRect(0, 0, w, h);
 
       const steps = v.afterSteps || [];
       const n = Math.max(1, steps.length);
-      ctx.fillStyle = 'rgba(92, 214, 141, 0.34)';
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.34)';
       const stride = Math.max(1, Math.floor(n / w));
       for (let i = 0; i < n; i += stride) {
         const x = (i / n) * w;

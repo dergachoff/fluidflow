@@ -40,7 +40,7 @@ A standalone pro-tool that fixes the 4-frame cadence stutter common in AI-genera
 - **Python**: 3.10+
 - **Python packages**: `numpy`, `numba`
 - **System binaries**: `ffmpeg` (with `minterpolate` and `scale` filters) and `ffprobe`
-- **Optional**: `rife-ncnn-vulkan` for GPU Vulkan interpolation
+- **Optional**: `rife-ncnn-vulkan` for GPU Vulkan interpolation (release 20221029 or newer, with its `rife-v4.6` model folder next to the binary)
 
 ---
 

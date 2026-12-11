@@ -331,8 +331,6 @@ def interpolate_phases_rife(
 ) -> list[bytes]:
     work_dir = tempfile.mkdtemp(prefix="fluidflow-rife-")
     try:
-        in_dir = os.path.join(work_dir, "in")
-        out_dir = os.path.join(work_dir, "out")
         a_path = os.path.join(work_dir, "a.png")
         b_path = os.path.join(work_dir, "b.png")
 
@@ -394,45 +392,26 @@ def interpolate_phases_rife(
         raw_to_png(frame_a, a_path)
         raw_to_png(frame_b, b_path)
 
-        q = pick_quantized_divisor(phases)
-        if q == 2 and len(phases) == 1:
-            if cancel_event and cancel_event.is_set():
-                raise CancelledError("CANCELLED")
-            m_path = os.path.join(work_dir, "m.png")
-            r = subprocess.run(
-                [rife_bin, "-0", a_path, "-1", b_path, "-o", m_path],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=60,
-                check=False,
-            )
-            if r.returncode == 0 and os.path.isfile(m_path):
-                return [png_to_raw(m_path)]
-
-        os.makedirs(in_dir, exist_ok=True)
-        os.makedirs(out_dir, exist_ok=True)
-        shutil.copyfile(a_path, os.path.join(in_dir, "00000001.png"))
-        shutil.copyfile(b_path, os.path.join(in_dir, "00000002.png"))
-
-        seq_res = subprocess.run(
-            [rife_bin, "-i", in_dir, "-o", out_dir, "-n", str(q + 1)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=90,
-            check=False,
-        )
-        if seq_res.returncode == 0:
+        # Only rife-v4 models take an arbitrary timestep (-s); the binary defaults to rife-v2.3.
+        # It also exits 0 with a black frame when the model folder is missing, so check it first.
+        model_dir = os.path.join(os.path.dirname(os.path.realpath(rife_bin)), "rife-v4.6")
+        if os.path.isdir(model_dir):
             results: list[bytes] = []
-            all_ok = True
-            for ph in phases:
-                k = min(q - 1, max(1, js_round(ph * q)))
-                fname = f"{k + 1:08d}.png"
-                full = os.path.join(out_dir, fname)
-                if not os.path.isfile(full):
-                    all_ok = False
+            for i, ph in enumerate(phases):
+                if cancel_event and cancel_event.is_set():
+                    raise CancelledError("CANCELLED")
+                m_path = os.path.join(work_dir, f"m{i}.png")
+                r = subprocess.run(
+                    [rife_bin, "-m", model_dir, "-0", a_path, "-1", b_path, "-s", f"{ph:.6f}", "-o", m_path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=60,
+                    check=False,
+                )
+                if r.returncode != 0 or not os.path.isfile(m_path):
                     break
-                results.append(png_to_raw(full))
-            if all_ok:
+                results.append(png_to_raw(m_path))
+            else:
                 return results
 
         return interpolate_phases_ffmpeg_mci(

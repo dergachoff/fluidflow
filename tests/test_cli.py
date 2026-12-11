@@ -20,6 +20,8 @@ from fluidflow import (
     analyze_clip,
     probe_clip,
 )
+from fluidflow.binaries import resolve_ffmpeg_path
+from fluidflow.interpolator import interpolate_phases_ffmpeg_mci, interpolate_phases_rife
 
 
 def make_textured_frame(w: int, h: int, offset_x: float, scene: int) -> bytes:
@@ -232,6 +234,35 @@ def main() -> int:
         flow_payload = json.loads(flow_res.stdout)
         assert Path(flow_payload["verification"]["outputPath"]).is_file()
         assert flow_payload["verification"]["hitchesAfter"] == 0
+
+        print("6. Testing RIFE calls with a fake rife-ncnn-vulkan...")
+        rife_dir = tmp_dir / "rife"
+        (rife_dir / "rife-v4.6").mkdir(parents=True)
+        rife_log = tmp_dir / "rife_calls.jsonl"
+        fake_rife = rife_dir / "rife-ncnn-vulkan"
+        fake_rife.write_text(
+            f"#!{sys.executable}\n"
+            "import json, shutil, sys\n"
+            f"open({str(rife_log)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "a = sys.argv[1:]\n"
+            "shutil.copyfile(a[a.index('-0') + 1], a[a.index('-o') + 1])\n"
+        )
+        fake_rife.chmod(0o755)
+        ffmpeg = resolve_ffmpeg_path()
+        w, h = 64, 48
+        frame_a = make_textured_frame(w, h, 0.0, 0)
+        frame_b = make_textured_frame(w, h, 8.0, 0)
+        out = interpolate_phases_rife(ffmpeg, str(fake_rife), frame_a, frame_b, [0.3, 0.7], w, h, "rgb24", w * h * 3)
+        calls = [json.loads(line) for line in rife_log.read_text().splitlines()]
+        assert out == [frame_a, frame_a], "Expected one RIFE frame per phase"
+        assert [c[c.index("-s") + 1] for c in calls] == ["0.300000", "0.700000"], calls
+        assert all(c[c.index("-m") + 1] == str((rife_dir / "rife-v4.6").resolve()) for c in calls), calls
+
+        (rife_dir / "rife-v4.6").rmdir()
+        out = interpolate_phases_rife(ffmpeg, str(fake_rife), frame_a, frame_b, [0.3], w, h, "rgb24", w * h * 3)
+        assert len(rife_log.read_text().splitlines()) == 2, "RIFE must not run without its v4 model"
+        assert out == interpolate_phases_ffmpeg_mci(ffmpeg, frame_a, frame_b, [0.3], w, h, "rgb24", w * h * 3)
+        print("   OK: one exact-timestep call per phase, minterpolate without the model")
 
     print("\nALL END-TO-END TESTS PASSED!")
     return 0
